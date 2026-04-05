@@ -1,0 +1,7 @@
+cd "C:\Users\LENOVO\OneDrive\Desktop\Internship Projects\ai-summarizer\backend"
+echo flask > requirements.txt
+echo flask-cors >> requirements.txt
+echo pymongo >> requirements.txt
+echo python-dotenv >> requirements.txt
+echo requests >> requirements.txt
+echo gunicorn >> requirements.txt

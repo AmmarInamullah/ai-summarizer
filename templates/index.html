@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>AI Summarizer</title>
+    <style>
+        /* --- General Body Styling --- */
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #f4f6f8;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            min-height: 100vh;
+            color: #333;
+        }
+
+        /* --- Container --- */
+        .container {
+            background: #fff;
+            padding: 30px;
+            margin-top: 50px;
+            border-radius: 10px;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.1);
+            width: 600px;
+            max-width: 90%;
+        }
+
+        h1 {
+            text-align: center;
+            color: #2c3e50;
+            margin-bottom: 20px;
+        }
+
+        label {
+            font-weight: bold;
+            margin-top: 10px;
+            display: block;
+        }
+
+        textarea {
+            width: 100%;
+            min-height: 100px;
+            padding: 10px;
+            margin-top: 5px;
+            font-size: 14px;
+            border-radius: 6px;
+            border: 1px solid #ccc;
+            resize: vertical;
+            transition: border 0.3s;
+        }
+
+        textarea:focus {
+            border: 1px solid #3498db;
+            outline: none;
+        }
+
+        /* Character counter styling */
+        .char-counter {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 5px;
+            font-size: 12px;
+        }
+        
+        #charCount {
+            color: #27ae60;
+            transition: color 0.3s;
+        }
+        
+        #charCount.warning {
+            color: #f39c12;
+        }
+        
+        #charCount.danger {
+            color: #e74c3c;
+        }
+        
+        #wordLimitWarning {
+            color: #e74c3c;
+            display: none;
+            font-weight: bold;
+        }
+
+        button {
+            padding: 10px 20px;
+            margin-top: 15px;
+            margin-right: 10px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: background 0.3s, color 0.3s;
+        }
+
+        button#summarizeBtn {
+            background: #3498db;
+            color: #fff;
+        }
+
+        button#summarizeBtn:hover {
+            background: #2980b9;
+        }
+
+        button#summarizeBtn:disabled {
+            background: #95a5a6;
+            cursor: not-allowed;
+        }
+
+        button#clearBtn {
+            background: #e74c3c;
+            color: #fff;
+        }
+
+        button#clearBtn:hover {
+            background: #c0392b;
+        }
+
+        .summary-box {
+            background: #ecf0f1;
+            padding: 15px;
+            margin-top: 15px;
+            border-radius: 6px;
+            min-height: 50px;
+            white-space: pre-wrap;
+        }
+
+        .loading {
+            display: none;
+            text-align: center;
+            margin-top: 10px;
+            color: #3498db;
+            font-weight: bold;
+        }
+
+        .history {
+            margin-top: 30px;
+        }
+
+        .history h3 {
+            margin-bottom: 10px;
+        }
+
+        .history-item {
+            background: #f7f9fa;
+            padding: 10px;
+            border-radius: 6px;
+            margin-bottom: 8px;
+            word-wrap: break-word;
+        }
+
+        .history-item strong {
+            display: block;
+            margin-bottom: 5px;
+            color: #2c3e50;
+            font-size: 14px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .info-note {
+            background: #e8f4fd;
+            padding: 10px;
+            border-radius: 6px;
+            margin-bottom: 15px;
+            font-size: 13px;
+            color: #2980b9;
+            border-left: 4px solid #3498db;
+        }
+        
+        .info-note strong {
+            color: #2c3e50;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🤖 AI Summarizer</h1>
+        
+        <div class="info-note">
+            <strong>📝 About this tool:</strong> Uses Google Pegasus AI model to summarize long texts. 
+            Best for 500-2000 characters (short paragraphs to medium articles).
+        </div>
+
+        <label for="inputText">Enter Text (long sentences only):</label>
+        <textarea id="inputText" placeholder="Paste your long paragraph here... (up to 2000 characters recommended)"></textarea>
+
+        <!-- Character counter and word limit warning -->
+        <div class="char-counter">
+            <span id="charCount">0 characters</span>
+            <span id="wordLimitWarning">⚠️ Text too long! Keep under 2000 characters for best results</span>
+        </div>
+
+        <div>
+            <button id="summarizeBtn">✨ Summarize</button>
+            <button id="clearBtn">🗑️ Clear</button>
+        </div>
+
+        <div class="loading" id="loading">🔄 Processing summary... (may take 10-20 seconds)</div>
+
+        <label for="summary">📄 Summary:</label>
+        <div class="summary-box" id="summary"></div>
+
+        <div class="history">
+            <h3>📚 History (last 10 summaries):</h3>
+            <div id="historyContainer"></div>
+        </div>
+    </div>
+
+    <script>
+        const summarizeBtn = document.getElementById("summarizeBtn");
+        const clearBtn = document.getElementById("clearBtn");
+        const inputText = document.getElementById("inputText");
+        const summaryBox = document.getElementById("summary");
+        const historyContainer = document.getElementById("historyContainer");
+        const loading = document.getElementById("loading");
+        const charCount = document.getElementById("charCount");
+        const wordLimitWarning = document.getElementById("wordLimitWarning");
+
+        const MAX_CHARS = 2000; // Pegasus model limit
+        const WARNING_CHARS = 1600; // Show warning at 80%
+
+        // Character counter and word limit warning
+        function updateCharCount() {
+            const length = inputText.value.length;
+            charCount.textContent = `${length} characters`;
+            
+            // Update styling based on length
+            charCount.classList.remove('warning', 'danger');
+            
+            if (length > MAX_CHARS) {
+                charCount.classList.add('danger');
+                wordLimitWarning.style.display = "block";
+                summarizeBtn.disabled = true;
+                summarizeBtn.title = "Text too long! Please shorten to under 2000 characters";
+            } else if (length > WARNING_CHARS) {
+                charCount.classList.add('warning');
+                wordLimitWarning.style.display = "none";
+                summarizeBtn.disabled = false;
+                summarizeBtn.title = "";
+            } else {
+                wordLimitWarning.style.display = "none";
+                summarizeBtn.disabled = false;
+                summarizeBtn.title = "";
+            }
+        }
+
+        // Listen for input events
+        inputText.addEventListener("input", updateCharCount);
+        
+        // Initial count
+        updateCharCount();
+
+        // Fetch and display history on page load
+        async function fetchHistory() {
+            try {
+                const res = await fetch("/api/history");
+                const data = await res.json();
+                historyContainer.innerHTML = "";
+                if (data.length === 0) {
+                    historyContainer.innerHTML = "<div style='color: #999; text-align: center;'>No history yet. Summarize some text!</div>";
+                } else {
+                    data.forEach(item => {
+                        const div = document.createElement("div");
+                        div.className = "history-item";
+                        // Truncate long text in history
+                        const shortText = item.text.length > 100 ? item.text.substring(0, 100) + "..." : item.text;
+                        div.innerHTML = `<strong>${shortText}</strong>${item.summary}`;
+                        historyContainer.appendChild(div);
+                    });
+                }
+            } catch (err) {
+                console.error("Error fetching history:", err);
+                historyContainer.innerHTML = "<div style='color: #e74c3c;'>Error loading history</div>";
+            }
+        }
+
+        fetchHistory();
+
+        summarizeBtn.addEventListener("click", async () => {
+            const text = inputText.value.trim();
+
+            // Validate text length
+            if (text.length < 50) {
+                alert("📏 Please enter a longer paragraph (at least 50 characters) to summarize.");
+                return;
+            }
+            
+            if (text.length > MAX_CHARS) {
+                alert(`📏 Text is too long (${text.length} characters)!\n\nPlease keep under ${MAX_CHARS} characters for best results.\n\nCurrent limit: ${MAX_CHARS} characters\nYour text: ${text.length} characters`);
+                return;
+            }
+
+            summaryBox.textContent = "";
+            loading.style.display = "block";
+            summarizeBtn.disabled = true;
+
+            try {
+                const res = await fetch("/api/summarize", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ text })
+                });
+
+                const data = await res.json();
+                
+                if (data.error) {
+                    summaryBox.textContent = "❌ " + data.error;
+                } else {
+                    summaryBox.textContent = data.summary || "No summary returned.";
+                }
+                
+                loading.style.display = "none";
+                summarizeBtn.disabled = false;
+
+                // Refresh history
+                fetchHistory();
+
+            } catch (err) {
+                loading.style.display = "none";
+                summarizeBtn.disabled = false;
+                summaryBox.textContent = "❌ Error: " + err.message + "\n\nPlease make sure the server is running.";
+            }
+        });
+
+        clearBtn.addEventListener("click", () => {
+            inputText.value = "";
+            summaryBox.textContent = "";
+            updateCharCount(); // Reset character counter
+        });
+        
+        // Add keyboard shortcut (Ctrl+Enter to summarize)
+        inputText.addEventListener("keydown", (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                summarizeBtn.click();
+            }
+        });
+    </script>
+</body>
+</html>
