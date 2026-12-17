@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>AI Summarizer</title>
     <style>
         /* --- General Body Styling --- */
@@ -139,6 +140,21 @@
             margin-top: 30px;
         }
 
+        .history-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .history-note {
+            color: #999;
+            text-align: center;
+        }
+
+        .error-text {
+            color: #e74c3c;
+        }
+
         .history h3 {
             margin-bottom: 10px;
         }
@@ -186,12 +202,12 @@
         </div>
 
         <label for="inputText">Enter Text (long sentences only):</label>
-        <textarea id="inputText" placeholder="Paste your long paragraph here... (up to 2000 characters recommended)"></textarea>
+        <textarea id="inputText" placeholder="Paste a paragraph or short article here ({{ min_chars }}–{{ max_chars }} characters)..."></textarea>
 
         <!-- Character counter and word limit warning -->
         <div class="char-counter">
             <span id="charCount">0 characters</span>
-            <span id="wordLimitWarning">⚠️ Text too long! Keep under 2000 characters for best results</span>
+            <span id="wordLimitWarning">⚠️ Text too long! Keep it under {{ max_chars }} characters.</span>
         </div>
 
         <div>
@@ -205,14 +221,22 @@
         <div class="summary-box" id="summary"></div>
 
         <div class="history">
-            <h3>📚 History (last 10 summaries):</h3>
+            <div class="history-header">
+                <h3>📚 Your history (last 10, kept for 30 days)</h3>
+                <button id="clearHistoryBtn" type="button">Clear my history</button>
+            </div>
             <div id="historyContainer"></div>
         </div>
     </div>
 
     <script>
+        const MIN_CHARS = {{ min_chars }};
+        const MAX_CHARS = {{ max_chars }};
+        const WARNING_CHARS = Math.round(MAX_CHARS * 0.8);
+
         const summarizeBtn = document.getElementById("summarizeBtn");
         const clearBtn = document.getElementById("clearBtn");
+        const clearHistoryBtn = document.getElementById("clearHistoryBtn");
         const inputText = document.getElementById("inputText");
         const summaryBox = document.getElementById("summary");
         const historyContainer = document.getElementById("historyContainer");
@@ -220,61 +244,73 @@
         const charCount = document.getElementById("charCount");
         const wordLimitWarning = document.getElementById("wordLimitWarning");
 
-        const MAX_CHARS = 2000; // Pegasus model limit
-        const WARNING_CHARS = 1600; // Show warning at 80%
-
-        // Character counter and word limit warning
         function updateCharCount() {
             const length = inputText.value.length;
-            charCount.textContent = `${length} characters`;
-            
-            // Update styling based on length
-            charCount.classList.remove('warning', 'danger');
-            
-            if (length > MAX_CHARS) {
-                charCount.classList.add('danger');
-                wordLimitWarning.style.display = "block";
-                summarizeBtn.disabled = true;
-                summarizeBtn.title = "Text too long! Please shorten to under 2000 characters";
+            charCount.textContent = `${length} / ${MAX_CHARS} characters`;
+            charCount.classList.remove("warning", "danger");
+            const tooLong = length > MAX_CHARS;
+            if (tooLong) {
+                charCount.classList.add("danger");
             } else if (length > WARNING_CHARS) {
-                charCount.classList.add('warning');
-                wordLimitWarning.style.display = "none";
-                summarizeBtn.disabled = false;
-                summarizeBtn.title = "";
-            } else {
-                wordLimitWarning.style.display = "none";
-                summarizeBtn.disabled = false;
-                summarizeBtn.title = "";
+                charCount.classList.add("warning");
+            }
+            wordLimitWarning.style.display = tooLong ? "block" : "none";
+            summarizeBtn.disabled = tooLong;
+            summarizeBtn.title = tooLong ? `Please shorten to under ${MAX_CHARS} characters` : "";
+        }
+
+        inputText.addEventListener("input", updateCharCount);
+        updateCharCount();
+
+        // Shows a one-line message in the history area. textContent is used everywhere
+        // instead of innerHTML, so saved text can never run as code in the page.
+        function showHistoryNote(message, isError = false) {
+            historyContainer.replaceChildren();
+            const note = document.createElement("div");
+            note.className = isError ? "error-text" : "history-note";
+            note.textContent = message;
+            historyContainer.appendChild(note);
+        }
+
+        async function readJson(response) {
+            try {
+                return await response.json();
+            } catch {
+                return {};
             }
         }
 
-        // Listen for input events
-        inputText.addEventListener("input", updateCharCount);
-        
-        // Initial count
-        updateCharCount();
-
-        // Fetch and display history on page load
         async function fetchHistory() {
             try {
                 const res = await fetch("/api/history");
-                const data = await res.json();
-                historyContainer.innerHTML = "";
-                if (data.length === 0) {
-                    historyContainer.innerHTML = "<div style='color: #999; text-align: center;'>No history yet. Summarize some text!</div>";
-                } else {
-                    data.forEach(item => {
-                        const div = document.createElement("div");
-                        div.className = "history-item";
-                        // Truncate long text in history
-                        const shortText = item.text.length > 100 ? item.text.substring(0, 100) + "..." : item.text;
-                        div.innerHTML = `<strong>${shortText}</strong>${item.summary}`;
-                        historyContainer.appendChild(div);
-                    });
+                const data = await readJson(res);
+                if (!res.ok) {
+                    showHistoryNote(data.error || "Could not load history.", true);
+                    return;
                 }
+                if (!data.enabled) {
+                    showHistoryNote("History is turned off on this server.");
+                    clearHistoryBtn.style.display = "none";
+                    return;
+                }
+                if (data.items.length === 0) {
+                    showHistoryNote("No history yet. Summarize some text!");
+                    return;
+                }
+                historyContainer.replaceChildren();
+                data.items.forEach(item => {
+                    const div = document.createElement("div");
+                    div.className = "history-item";
+                    const title = document.createElement("strong");
+                    title.textContent = item.text.length > 100 ? item.text.substring(0, 100) + "..." : item.text;
+                    const summary = document.createElement("div");
+                    summary.textContent = item.summary;
+                    div.append(title, summary);
+                    historyContainer.appendChild(div);
+                });
             } catch (err) {
                 console.error("Error fetching history:", err);
-                historyContainer.innerHTML = "<div style='color: #e74c3c;'>Error loading history</div>";
+                showHistoryNote("Could not load history.", true);
             }
         }
 
@@ -282,15 +318,12 @@
 
         summarizeBtn.addEventListener("click", async () => {
             const text = inputText.value.trim();
-
-            // Validate text length
-            if (text.length < 50) {
-                alert("📏 Please enter a longer paragraph (at least 50 characters) to summarize.");
+            if (text.length < MIN_CHARS) {
+                summaryBox.textContent = `📏 Please enter at least ${MIN_CHARS} characters.`;
                 return;
             }
-            
             if (text.length > MAX_CHARS) {
-                alert(`📏 Text is too long (${text.length} characters)!\n\nPlease keep under ${MAX_CHARS} characters for best results.\n\nCurrent limit: ${MAX_CHARS} characters\nYour text: ${text.length} characters`);
+                summaryBox.textContent = `📏 Please keep the text under ${MAX_CHARS} characters (yours is ${text.length}).`;
                 return;
             }
 
@@ -304,35 +337,41 @@
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ text })
                 });
-
-                const data = await res.json();
-                
-                if (data.error) {
-                    summaryBox.textContent = "❌ " + data.error;
+                const data = await readJson(res);
+                if (!res.ok) {
+                    summaryBox.textContent = "❌ " + (data.error || `Request failed (${res.status}).`);
                 } else {
-                    summaryBox.textContent = data.summary || "No summary returned.";
+                    summaryBox.textContent = data.summary;
+                    fetchHistory();
                 }
-                
-                loading.style.display = "none";
-                summarizeBtn.disabled = false;
-
-                // Refresh history
-                fetchHistory();
-
             } catch (err) {
+                summaryBox.textContent = "❌ Could not reach the server. Please check your connection and try again.";
+            } finally {
                 loading.style.display = "none";
-                summarizeBtn.disabled = false;
-                summaryBox.textContent = "❌ Error: " + err.message + "\n\nPlease make sure the server is running.";
+                updateCharCount();
             }
         });
 
         clearBtn.addEventListener("click", () => {
             inputText.value = "";
             summaryBox.textContent = "";
-            updateCharCount(); // Reset character counter
+            updateCharCount();
         });
-        
-        // Add keyboard shortcut (Ctrl+Enter to summarize)
+
+        clearHistoryBtn.addEventListener("click", async () => {
+            if (!confirm("Delete your summary history from this browser?")) {
+                return;
+            }
+            const res = await fetch("/api/history", { method: "DELETE" });
+            if (!res.ok) {
+                const data = await readJson(res);
+                showHistoryNote(data.error || "Could not clear history.", true);
+                return;
+            }
+            fetchHistory();
+        });
+
+        // Ctrl+Enter (or Cmd+Enter) summarizes
         inputText.addEventListener("keydown", (e) => {
             if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
                 summarizeBtn.click();
